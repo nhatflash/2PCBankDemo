@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+option csharp_namespace = "CoordinatorService";
+
+package bank;
+
+service BankTransaction {
+    rpc Prepare  (PrepareRequest)        returns (PrepareResponse);
+    rpc Commit   (CommitRollbackRequest) returns (CommitRollbackResponse);
+    rpc Rollback (CommitRollbackRequest) returns (CommitRollbackResponse);
+}
+
+message PrepareRequest {
+    string transaction_id  = 1;
+    string account_number  = 2;
+    double amount          = 3;
+    TransactionType type   = 4;
+}
+
+message PrepareResponse {
+    bool   vote    = 1;
+    string reason  = 2;
+}
+
+message CommitRollbackRequest {
+    string transaction_id = 1;
+}
+
+message CommitRollbackResponse {
+    bool   success = 1;
+    string message = 2;
+}
+
+enum TransactionType {
+    DEBIT  = 0;
+    CREDIT = 1;
+}
+
+enum TransactionStatus { 
+    PREPARED = 0;
+    COMMITTED = 1;
+    ROLLBACKED = 2;
+}

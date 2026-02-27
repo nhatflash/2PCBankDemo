@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="APIGateway/APIGateway.csproj" />
+  <Project Path="BankAService/BankAService.csproj" />
+  <Project Path="BankBService/BankBService.csproj" />
+  <Project Path="CoordinatorService/CoordinatorService.csproj" />
+</Solution>
