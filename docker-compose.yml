@@ -1,0 +1,83 @@
+version: "3.8"
+
+services:
+
+  # ── SQL Server ─────────────────────────────────────────────────────────────
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "Password123@"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Password123@' -Q 'SELECT 1' -No || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ── Bank A ─────────────────────────────────────────────────────────────────
+  bank-a-service:
+    build: ./BankAService
+    ports:
+      - "7045:8080"
+    environment:
+      # Override appsettings.json connection string to reach the mssql container
+      ConnectionStrings__BankAConnection: "Data Source=mssql,1433;Initial Catalog=BankADemo;User ID=sa;Password=Password123@;Encrypt=False;TrustServerCertificate=True"
+      # Force Kestrel to use HTTP/2 on port 8080 (required for gRPC without TLS)
+      Kestrel__Endpoints__Http__Url: "http://+:8080"
+      Kestrel__Endpoints__Http__Protocols: "Http2"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  # ── Bank B ─────────────────────────────────────────────────────────────────
+  bank-b-service:
+    build: ./BankBService
+    ports:
+      - "7040:8080"
+    environment:
+      ConnectionStrings__BankBConnection: "Data Source=mssql,1433;Initial Catalog=BankBDemo;User ID=sa;Password=Password123@;Encrypt=False;TrustServerCertificate=True"
+      # Force Kestrel to use HTTP/2 on port 8080 (required for gRPC without TLS)
+      Kestrel__Endpoints__Http__Url: "http://+:8080"
+      Kestrel__Endpoints__Http__Protocols: "Http2"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  # ── Coordinator ────────────────────────────────────────────────────────────
+  coordinator-service:
+    build: ./CoordinatorService
+    ports:
+      - "7164:8080"
+    environment:
+      # Override the bank URLs to use Docker service names instead of localhost
+      BankA__Url: "http://bank-a-service:8080"
+      BankB__Url: "http://bank-b-service:8080"
+      # Enable unencrypted HTTP/2 so the gRPC client can call the banks over
+      # plain HTTP inside the Docker network (no TLS certificates needed)
+      DOTNET_SYSTEM_NET_HTTP_SOCKETSHTTPHANDLER_HTTP2UNENCRYPTEDSUPPORT: "1"
+    depends_on:
+      bank-a-service:
+        condition: service_started
+      bank-b-service:
+        condition: service_started
+
+  # ── API Gateway ────────────────────────────────────────────────────────────
+  api-gateway:
+    build: ./APIGateway
+    ports:
+      - "7182:8080"
+    environment:
+      # Override YARP destination to point at the coordinator container
+      ReverseProxy__Clusters__coordinator__Destinations__coordinator/d1__Address: "http://coordinator-service:8080"
+    depends_on:
+      coordinator-service:
+        condition: service_started
+
+volumes:
+  mssql_data:
